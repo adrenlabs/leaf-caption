@@ -7,26 +7,34 @@ import android.media.MediaFormat
 import android.net.Uri
 import android.os.StatFs
 import com.renderleaf.leafcaption.domain.AppError
+import com.renderleaf.leafcaption.domain.AudioChunk
+import com.renderleaf.leafcaption.domain.PcmChunker
+import com.renderleaf.leafcaption.domain.StreamingPcmResampler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 /**
- * Decodes the audio track from a local video into 16 kHz mono normalized FloatArray PCM
- * for offline on-device transcription with sherpa-onnx. No FFmpegKit, no network.
+ * Streams decoded audio from a local video as bounded-memory 16 kHz mono [AudioChunk] windows
+ * using continuous resampling across decoder buffer boundaries. No FFmpegKit, no network.
  */
 class AudioExtractor(private val context: Context) {
 
-    suspend fun extractMono16kPcm(videoUri: Uri): Result<FloatArray> = withContext(Dispatchers.IO) {
+    suspend fun extractChunks(
+        videoUri: Uri,
+        onChunk: suspend (AudioChunk) -> Unit,
+    ): Result<Int> = withContext(Dispatchers.IO) {
         if (!hasEnoughStorage()) {
             return@withContext Result.failure(AppError.LowStorage)
         }
 
         val extractor = MediaExtractor()
         var decoder: MediaCodec? = null
-        val pcm16kChunks = mutableListOf<ShortArray>()
-        var totalSamples = 0
+        val chunker = PcmChunker(sampleRateHz = TARGET_SAMPLE_RATE)
+        var resampler: StreamingPcmResampler? = null
+        var resamplerSourceRate = -1
+        var emittedChunks = 0
 
         return@withContext try {
             extractor.setDataSource(context, videoUri, null)
@@ -38,8 +46,10 @@ class AudioExtractor(private val context: Context) {
             val inputMime = inputFormat.getString(MediaFormat.KEY_MIME)
                 ?: return@withContext Result.failure(AppError.UnsupportedVideo)
 
-            var actualSampleRate = inputFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE)
-            var actualChannels = inputFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+            var actualSampleRate = inputFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE).coerceAtLeast(1)
+            var actualChannels = inputFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT).coerceAtLeast(1)
+            resampler = StreamingPcmResampler(actualSampleRate, TARGET_SAMPLE_RATE)
+            resamplerSourceRate = actualSampleRate
 
             decoder = MediaCodec.createDecoderByType(inputMime).apply {
                 configure(inputFormat, null, null, 0)
@@ -77,10 +87,14 @@ class AudioExtractor(private val context: Context) {
                     outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
                         val outFormat = decoder.outputFormat
                         if (outFormat.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
-                            actualSampleRate = outFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+                            actualSampleRate = outFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE).coerceAtLeast(1)
                         }
                         if (outFormat.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
-                            actualChannels = outFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+                            actualChannels = outFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT).coerceAtLeast(1)
+                        }
+                        if (actualSampleRate != resamplerSourceRate) {
+                            resampler = StreamingPcmResampler(actualSampleRate, TARGET_SAMPLE_RATE)
+                            resamplerSourceRate = actualSampleRate
                         }
                     }
 
@@ -90,15 +104,13 @@ class AudioExtractor(private val context: Context) {
                         if (pcmBuffer != null && info.size > 0) {
                             pcmBuffer.position(info.offset)
                             pcmBuffer.limit(info.offset + info.size)
-                            val chunk = downmixAndResampleToMono16k(
-                                pcmBuffer = pcmBuffer,
-                                channels = actualChannels.coerceAtLeast(1),
-                                sourceSampleRate = actualSampleRate.coerceAtLeast(1),
-                                targetSampleRate = TARGET_SAMPLE_RATE,
-                            )
-                            if (chunk.isNotEmpty()) {
-                                pcm16kChunks.add(chunk)
-                                totalSamples += chunk.size
+                            val monoShort = downmixToMono(pcmBuffer, actualChannels)
+                            val resampled = resampler?.process(monoShort) ?: FloatArray(0)
+                            if (resampled.isNotEmpty()) {
+                                chunker.append(resampled) { chunk ->
+                                    emittedChunks += 1
+                                    onChunk(chunk)
+                                }
                             }
                         }
                         decoder.releaseOutputBuffer(outIdx, false)
@@ -107,17 +119,15 @@ class AudioExtractor(private val context: Context) {
                 }
             }
 
-            if (totalSamples == 0) {
+            chunker.flush { chunk ->
+                emittedChunks += 1
+                onChunk(chunk)
+            }
+
+            if (emittedChunks == 0) {
                 Result.failure(AppError.AudioExtractionFailed("No audio samples decoded"))
             } else {
-                val samples = FloatArray(totalSamples)
-                var offset = 0
-                for (chunk in pcm16kChunks) {
-                    for (sample in chunk) {
-                        samples[offset++] = sample / 32768.0f
-                    }
-                }
-                Result.success(samples)
+                Result.success(emittedChunks)
             }
         } catch (_: Exception) {
             Result.failure(AppError.AudioExtractionFailed())
@@ -136,39 +146,18 @@ class AudioExtractor(private val context: Context) {
         return null
     }
 
-    private fun downmixAndResampleToMono16k(
-        pcmBuffer: ByteBuffer,
-        channels: Int,
-        sourceSampleRate: Int,
-        targetSampleRate: Int,
-    ): ShortArray {
+    private fun downmixToMono(pcmBuffer: ByteBuffer, channels: Int): ShortArray {
         val shortCount = pcmBuffer.remaining() / 2
         val frameCount = shortCount / channels
         if (frameCount <= 0) return ShortArray(0)
 
         val ordered = pcmBuffer.order(ByteOrder.LITTLE_ENDIAN)
-        val monoSource = ShortArray(frameCount)
-        for (f in 0 until frameCount) {
+        return ShortArray(frameCount) {
             var sum = 0
             for (c in 0 until channels) {
                 sum += ordered.short.toInt()
             }
-            monoSource[f] = (sum / channels).coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
-        }
-
-        return if (sourceSampleRate == targetSampleRate) {
-            monoSource
-        } else {
-            val outFrames = ((frameCount.toLong() * targetSampleRate) / sourceSampleRate).toInt().coerceAtLeast(1)
-            val ratio = sourceSampleRate.toDouble() / targetSampleRate.toDouble()
-            ShortArray(outFrames) { i ->
-                val srcPos = i * ratio
-                val idx0 = srcPos.toInt().coerceIn(0, monoSource.lastIndex)
-                val idx1 = (idx0 + 1).coerceIn(0, monoSource.lastIndex)
-                val frac = srcPos - idx0
-                val sample = monoSource[idx0] + (monoSource[idx1] - monoSource[idx0]) * frac
-                sample.toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
-            }
+            (sum / channels).coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
         }
     }
 

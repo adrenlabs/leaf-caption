@@ -31,7 +31,7 @@
 
     <string name="status_extracting">Decoding audio on device…</string>
     <string name="status_transcribing">Transcribing offline with sherpa-onnx…</string>
-    <string name="transcript_summary">%1$d words · %2$s · %3$d ms · %4$d MB heap</string>
+    <string name="transcript_summary">%1$d words · %2$s · %3$d ms · %4$d MB peak RSS</string>
     <string name="transcript_empty">No words returned from transcription.</string>
 
     <string name="error_model_missing">Download or import the selected language model first.</string>

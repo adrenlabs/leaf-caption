@@ -11,7 +11,6 @@ import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
-import java.security.MessageDigest
 
 data class LocalModelFiles(
     val modelFile: File,
@@ -20,7 +19,7 @@ data class LocalModelFiles(
 
 /**
  * Manages optional one-time download or local file import of sherpa-onnx models,
- * verifying pinned SHA-256 checksums. No audio or transcripts ever leave the device.
+ * verifying pinned SHA-256 checksums via [ModelVerifier]. No audio or transcripts ever leave the device.
  */
 class ModelManager(private val context: Context) {
     private val modelsRoot = File(context.filesDir, "models")
@@ -61,8 +60,7 @@ class ModelManager(private val context: Context) {
                 destination = tokensTemp,
                 onFraction = { frac -> onProgress(0.01f + frac * 0.04f) },
             )
-            if (sha256Hex(tokensTemp) != language.tokensSha256) {
-                tokensTemp.delete()
+            if (ModelVerifier.verifyFileOrDelete(tokensTemp, language.tokensSha256).isFailure) {
                 return@withContext Result.failure(AppError.CorruptModel)
             }
 
@@ -71,14 +69,13 @@ class ModelManager(private val context: Context) {
                 destination = modelTemp,
                 onFraction = { frac -> onProgress(0.05f + frac * 0.95f) },
             )
-            if (sha256Hex(modelTemp) != language.modelSha256) {
+            if (ModelVerifier.verifyFileOrDelete(modelTemp, language.modelSha256).isFailure) {
                 tokensTemp.delete()
-                modelTemp.delete()
                 return@withContext Result.failure(AppError.CorruptModel)
             }
 
-            moveIntoPlace(tokensTemp, tokensTarget)
-            moveIntoPlace(modelTemp, modelTarget)
+            ModelVerifier.moveIntoPlace(tokensTemp, tokensTarget)
+            ModelVerifier.moveIntoPlace(modelTemp, modelTarget)
             onProgress(1f)
             Result.success(LocalModelFiles(modelTarget, tokensTarget))
         } catch (_: IOException) {
@@ -100,52 +97,21 @@ class ModelManager(private val context: Context) {
         val dir = languageDir(language).apply { mkdirs() }
         val target = File(dir, if (isTokensFile) TOKENS_FILE_NAME else MODEL_FILE_NAME)
         val expectedSha = if (isTokensFile) language.tokensSha256 else language.modelSha256
-        val temp = File(dir, "${target.name}.part")
         return@withContext try {
-            context.contentResolver.openInputStream(uri)?.use { input ->
-                temp.outputStream().use { output ->
-                    input.copyTo(output)
-                }
-            } ?: return@withContext Result.failure(AppError.ModelImportFailed())
-
-            if (temp.length() == 0L) {
-                temp.delete()
-                return@withContext Result.failure(AppError.CorruptModel)
-            }
-            if (sha256Hex(temp) != expectedSha) {
-                temp.delete()
-                return@withContext Result.failure(AppError.CorruptModel)
-            }
-            moveIntoPlace(temp, target)
-            Result.success(Unit)
+            val stream = context.contentResolver.openInputStream(uri)
+                ?: return@withContext Result.failure(AppError.ModelImportFailed())
+            ModelVerifier.stageAndVerifyStream(
+                inputStream = stream,
+                targetFile = target,
+                expectedSha256 = expectedSha,
+            ).map { Unit }
         } catch (_: Exception) {
-            temp.delete()
             Result.failure(AppError.ModelImportFailed())
         }
     }
 
-    fun deleteModel(language: TranscriptionLanguage) {
+    suspend fun deleteModel(language: TranscriptionLanguage): Boolean = withContext(Dispatchers.IO) {
         languageDir(language).deleteRecursively()
-    }
-
-    private fun moveIntoPlace(source: File, destination: File) {
-        if (!source.renameTo(destination)) {
-            source.copyTo(destination, overwrite = true)
-            source.delete()
-        }
-    }
-
-    private fun sha256Hex(file: File): String {
-        val digest = MessageDigest.getInstance("SHA-256")
-        file.inputStream().use { input ->
-            val buffer = ByteArray(64 * 1024)
-            while (true) {
-                val read = input.read(buffer)
-                if (read < 0) break
-                digest.update(buffer, 0, read)
-            }
-        }
-        return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
     private fun languageDir(language: TranscriptionLanguage): File =

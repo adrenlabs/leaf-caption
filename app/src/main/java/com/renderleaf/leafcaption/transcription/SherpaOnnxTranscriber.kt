@@ -1,6 +1,5 @@
 package com.renderleaf.leafcaption.transcription
 
-import android.os.Debug
 import android.os.SystemClock
 import com.k2fsa.sherpa.onnx.OfflineModelConfig
 import com.k2fsa.sherpa.onnx.OfflineNemoEncDecCtcModelConfig
@@ -10,7 +9,10 @@ import com.renderleaf.leafcaption.domain.AppError
 import com.renderleaf.leafcaption.domain.TokenTimestampGrouper
 import com.renderleaf.leafcaption.domain.Transcript
 import com.renderleaf.leafcaption.domain.TranscriptionLanguage
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -25,6 +27,7 @@ class SherpaOnnxTranscriber(
 ) : Transcriber {
 
     private val mutex = Mutex()
+    private val cleanupScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var cachedLanguage: TranscriptionLanguage? = null
     private var cachedRecognizer: OfflineRecognizer? = null
 
@@ -61,14 +64,14 @@ class SherpaOnnxTranscriber(
                         language = language,
                     )
                     val elapsedMs = (SystemClock.elapsedRealtime() - startedAtMs).coerceAtLeast(0L)
-                    val memoryMb = readMemoryUsageMb()
+                    val peakRssMb = ProcessMemoryReader.readPeakRssMb()
                     Result.success(
                         Transcript(
                             language = language.code,
                             fullText = normalizedFullText,
                             words = words,
                             processingMs = elapsedMs,
-                            peakMemoryMb = memoryMb,
+                            peakMemoryMb = peakRssMb,
                         ),
                     )
                 } finally {
@@ -80,17 +83,18 @@ class SherpaOnnxTranscriber(
         }
     }
 
-    fun release() {
-        cachedRecognizer?.release()
-        cachedRecognizer = null
-        cachedLanguage = null
+    suspend fun release() = withContext(Dispatchers.Default) {
+        mutex.withLock {
+            cachedRecognizer?.release()
+            cachedRecognizer = null
+            cachedLanguage = null
+        }
     }
 
-    private fun readMemoryUsageMb(): Long {
-        val runtime = Runtime.getRuntime()
-        val javaUsedBytes = runtime.totalMemory() - runtime.freeMemory()
-        val nativeAllocatedBytes = runCatching { Debug.getNativeHeapAllocatedSize() }.getOrDefault(0L)
-        return (javaUsedBytes + nativeAllocatedBytes) / (1024L * 1024L)
+    fun releaseAsync() {
+        cleanupScope.launch {
+            release()
+        }
     }
 
     private fun getOrCreateRecognizer(
