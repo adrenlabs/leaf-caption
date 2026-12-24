@@ -5,17 +5,21 @@ import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.renderleaf.leafcaption.domain.AppError
+import com.renderleaf.leafcaption.domain.Transcript
+import com.renderleaf.leafcaption.domain.TranscriptMerger
 import com.renderleaf.leafcaption.domain.TranscriptionLanguage
 import com.renderleaf.leafcaption.transcription.AudioExtractor
 import com.renderleaf.leafcaption.transcription.ModelManager
 import com.renderleaf.leafcaption.transcription.SherpaOnnxTranscriber
 import com.renderleaf.leafcaption.transcription.Transcriber
 import com.renderleaf.leafcaption.transcription.VideoMetadataReader
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainViewModel(
     application: Application,
@@ -46,12 +50,15 @@ class MainViewModel(
     }
 
     fun onLanguageSelected(language: TranscriptionLanguage) {
-        _uiState.update {
-            it.copy(
-                selectedLanguage = language,
-                error = null,
-                modelReadyMap = snapshotModelReadiness(),
-            )
+        viewModelScope.launch {
+            val readiness = withContext(Dispatchers.IO) { snapshotModelReadiness() }
+            _uiState.update {
+                it.copy(
+                    selectedLanguage = language,
+                    error = null,
+                    modelReadyMap = readiness,
+                )
+            }
         }
     }
 
@@ -73,20 +80,22 @@ class MainViewModel(
                     _uiState.update { it.copy(downloadProgress = progress) }
                 },
             ).onSuccess {
+                val readiness = withContext(Dispatchers.IO) { snapshotModelReadiness() }
                 _uiState.update {
                     it.copy(
                         stage = WorkStage.IDLE,
                         downloadProgress = 1f,
-                        modelReadyMap = snapshotModelReadiness(),
+                        modelReadyMap = readiness,
                         error = null,
                     )
                 }
             }.onFailure { cause ->
+                val readiness = withContext(Dispatchers.IO) { snapshotModelReadiness() }
                 _uiState.update {
                     it.copy(
                         stage = WorkStage.IDLE,
                         downloadProgress = 0f,
-                        modelReadyMap = snapshotModelReadiness(),
+                        modelReadyMap = readiness,
                         error = cause as? AppError ?: AppError.ModelDownloadFailed(),
                     )
                 }
@@ -99,9 +108,10 @@ class MainViewModel(
         viewModelScope.launch {
             modelManager.importModelFile(language, uri, isTokensFile)
                 .onSuccess {
+                    val readiness = withContext(Dispatchers.IO) { snapshotModelReadiness() }
                     _uiState.update {
                         it.copy(
-                            modelReadyMap = snapshotModelReadiness(),
+                            modelReadyMap = readiness,
                             error = null,
                         )
                     }
@@ -117,9 +127,13 @@ class MainViewModel(
     fun onDeleteSelectedModel() {
         val state = _uiState.value
         if (state.isBusy) return
-        modelManager.deleteModel(state.selectedLanguage)
-        sherpaTranscriber.release()
-        _uiState.update { it.copy(modelReadyMap = snapshotModelReadiness()) }
+        val language = state.selectedLanguage
+        viewModelScope.launch {
+            sherpaTranscriber.release()
+            modelManager.deleteModel(language)
+            val readiness = withContext(Dispatchers.IO) { snapshotModelReadiness() }
+            _uiState.update { it.copy(modelReadyMap = readiness) }
+        }
     }
 
     fun onTranscribeClicked() {
@@ -135,38 +149,47 @@ class MainViewModel(
         }
 
         val language = state.selectedLanguage
-        _uiState.update { it.copy(stage = WorkStage.EXTRACTING_AUDIO, error = null) }
+        _uiState.update { it.copy(stage = WorkStage.TRANSCRIBING, error = null) }
 
         viewModelScope.launch {
-            val pcm = audioExtractor.extractMono16kPcm(Uri.parse(videoInfo.uriString))
-                .getOrElse { cause ->
-                    _uiState.update {
-                        it.copy(
-                            stage = WorkStage.IDLE,
-                            error = cause as? AppError ?: AppError.AudioExtractionFailed(),
-                        )
-                    }
-                    return@launch
-                }
+            val chunkTranscripts = mutableListOf<Pair<Long, Transcript>>()
+            var transcriptionError: AppError? = null
 
-            _uiState.update { it.copy(stage = WorkStage.TRANSCRIBING) }
-            transcriber.transcribe(
-                pcmSamples = pcm,
-                sampleRateHz = AudioExtractor.TARGET_SAMPLE_RATE,
-                language = language,
-            ).onSuccess { transcript ->
+            val extractResult = audioExtractor.extractChunks(Uri.parse(videoInfo.uriString)) { chunk ->
+                if (transcriptionError != null) return@extractChunks
+                transcriber.transcribe(
+                    pcmSamples = chunk.samples,
+                    sampleRateHz = chunk.sampleRateHz,
+                    language = language,
+                ).onSuccess { partial ->
+                    chunkTranscripts.add(chunk.offsetMs to partial)
+                }.onFailure { cause ->
+                    transcriptionError = cause as? AppError ?: AppError.TranscriptionFailed()
+                }
+            }
+
+            val failure = transcriptionError ?: (extractResult.exceptionOrNull() as? AppError)
+            if (failure != null) {
                 _uiState.update {
                     it.copy(
                         stage = WorkStage.IDLE,
-                        transcript = transcript,
-                        error = null,
+                        error = failure,
                     )
                 }
-            }.onFailure { cause ->
+            } else if (extractResult.isFailure) {
                 _uiState.update {
                     it.copy(
                         stage = WorkStage.IDLE,
-                        error = cause as? AppError ?: AppError.TranscriptionFailed(),
+                        error = AppError.AudioExtractionFailed(),
+                    )
+                }
+            } else {
+                val merged = TranscriptMerger.mergeChunks(language, chunkTranscripts)
+                _uiState.update {
+                    it.copy(
+                        stage = WorkStage.IDLE,
+                        transcript = merged,
+                        error = null,
                     )
                 }
             }
@@ -179,7 +202,7 @@ class MainViewModel(
 
     override fun onCleared() {
         super.onCleared()
-        sherpaTranscriber.release()
+        sherpaTranscriber.releaseAsync()
     }
 
     private fun snapshotModelReadiness(): Map<TranscriptionLanguage, Boolean> =
