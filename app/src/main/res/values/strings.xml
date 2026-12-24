@@ -2,9 +2,51 @@
 <resources>
     <string name="app_name">LeafCaption</string>
     <string name="home_subtitle">Hindi, Bengali, and English video captions</string>
-    <string name="home_status">V1 foundation ready — font rendering check below:</string>
-    <string name="sample_english">Hello from LeafCaption</string>
-    <string name="sample_hindi">नमस्ते, यह हिंदी कैप्शन है</string>
-    <string name="sample_bengali">নমস্কার, এটি বাংলা ক্যাপশন</string>
     <string name="version_label">Version %1$s</string>
+
+    <string name="action_api_key">API Key</string>
+    <string name="action_api_key_saved">Key saved</string>
+    <string name="action_import_video">Import video</string>
+    <string name="action_change_video">Change video</string>
+    <string name="action_transcribe">Transcribe</string>
+    <string name="action_save">Save</string>
+    <string name="action_clear">Clear</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_upload_and_transcribe">Upload and transcribe</string>
+    <string name="action_dismiss">Dismiss</string>
+
+    <string name="section_video">1. Video</string>
+    <string name="section_language">2. Language</string>
+    <string name="section_transcript">3. Transcript</string>
+    <string name="video_none_selected">No video selected yet.</string>
+    <string name="video_details">%1$s · %2$dx%3$d · %4$.1f MB</string>
+
+    <string name="lang_auto">Auto</string>
+    <string name="lang_hindi">Hindi</string>
+    <string name="lang_bengali">Bengali</string>
+    <string name="lang_english">English</string>
+
+    <string name="status_extracting">Extracting compressed mono audio…</string>
+    <string name="status_transcribing">Uploading audio and transcribing with Groq…</string>
+    <string name="transcript_summary">%1$d words · Language: %2$s</string>
+    <string name="transcript_empty">No words returned from transcription.</string>
+    <string name="language_unknown">auto</string>
+
+    <string name="api_key_dialog_title">Groq API Key</string>
+    <string name="api_key_dialog_body">Enter your Groq API key. It is encrypted with Android Keystore and stored only on this device.</string>
+    <string name="api_key_field_label">Groq API key</string>
+    <string name="api_key_field_hint">gsk_...</string>
+
+    <string name="consent_dialog_title">Upload audio to Groq?</string>
+    <string name="consent_dialog_body">LeafCaption will extract compressed mono audio (AAC/M4A) from your video and upload it to Groq (whisper-large-v3) to generate word-level timestamps.</string>
+
+    <string name="error_no_network">No internet connection. Check your network and try again.</string>
+    <string name="error_missing_api_key">Please add your Groq API key first.</string>
+    <string name="error_bad_api_key">Your Groq API key was rejected. Check the key and try again.</string>
+    <string name="error_rate_limit">Groq rate limit reached. Wait a moment and try again.</string>
+    <string name="error_unsupported_video">This video format could not be opened.</string>
+    <string name="error_no_audio_track">This video does not contain an audio track.</string>
+    <string name="error_low_storage">Not enough free storage to extract audio.</string>
+    <string name="error_audio_extraction">Could not extract audio from this video.</string>
+    <string name="error_transcription_failed">Transcription failed. Please try again.</string>
 </resources>
