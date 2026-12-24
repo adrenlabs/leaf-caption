@@ -49,15 +49,15 @@ Anything outside V1 is out of scope unless the owner asks for it.
 - Bundle only fonts whose licence allows it, and include the licence files.
 
 ## Security and privacy
-- Never commit API keys, keystores or passwords.
-- The user enters their own API key in the app; encrypt it with an Android Keystore key.
-- Tell the user before audio is uploaded to any service.
-- Never log keys or transcripts.
+- **Fully offline app**: no Groq, no cloud transcription, no API keys, and no audio ever leaves the device.
+- The only permitted network activity is optional one-time on-device model download (users can also import local model files).
+- Never commit keystores, passwords, or secrets.
+- Never log transcripts.
 
 ## Code standards
 - Small, focused files and functions.
 - No work on the main thread that can block it.
-- Handle errors with a clear message: no network, bad key, rate limit, unsupported video, low storage.
+- Handle errors with a clear message: model missing, model download/import failed, no network (only when downloading models), unsupported video, no audio track, low storage, transcription failed.
 - User-facing strings go in `strings.xml`.
 - Ask before adding a dependency.
 
