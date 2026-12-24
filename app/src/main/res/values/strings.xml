@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">LeafCaption</string>
+    <string name="home_subtitle">Hindi, Bengali, and English video captions</string>
+    <string name="home_status">V1 foundation ready — font rendering check below:</string>
+    <string name="sample_english">Hello from LeafCaption</string>
+    <string name="sample_hindi">नमस्ते, यह हिंदी कैप्शन है</string>
+    <string name="sample_bengali">নমস্কার, এটি বাংলা ক্যাপশন</string>
+    <string name="version_label">Version %1$s</string>
+</resources>
