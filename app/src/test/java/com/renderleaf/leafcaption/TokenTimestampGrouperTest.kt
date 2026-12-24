@@ -92,6 +92,29 @@ class TokenTimestampGrouperTest {
     }
 
     @Test
+    fun groupsRealEnglishFastConformerTokens() {
+        // Real tokens & timestamps captured from en/model.int8.onnx on jfk.wav.
+        val tokens = listOf(
+            " And", " so", ",", " my", " fe", "ll", "ow",
+            " America", "n", "s", ",", " as", "k", " not", " what", " your", " country",
+        )
+        val timestamps = listOf(
+            0.24f, 0.64f, 0.88f, 1.04f, 1.28f, 1.36f, 1.52f,
+            1.76f, 2.08f, 2.24f, 2.80f, 3.36f, 3.60f, 4.00f, 5.28f, 5.68f, 6.00f,
+        )
+
+        val words = TokenTimestampGrouper.groupTokensIntoWords(
+            tokens = tokens,
+            timestampsSec = timestamps,
+            audioDurationMs = 7000L,
+            language = TranscriptionLanguage.ENGLISH,
+        )
+
+        assertEquals(listOf("And", "so,", "my", "fellow", "Americans,", "ask", "not", "what", "your", "country"), words.map { it.text })
+        assertTrue(words.all { it.endMs > it.startMs })
+    }
+
+    @Test
     fun returnsEmptyForEmptyInput() {
         assertTrue(TokenTimestampGrouper.groupTokensIntoWords(emptyList(), emptyList()).isEmpty())
     }

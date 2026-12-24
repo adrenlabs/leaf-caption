@@ -118,6 +118,10 @@ class SherpaOnnxTranscriber(
             debug = false,
         )
         val config = OfflineRecognizerConfig(
+            featConfig = com.k2fsa.sherpa.onnx.FeatureConfig(
+                sampleRate = AudioExtractor.TARGET_SAMPLE_RATE,
+                featureDim = DEFAULT_FEATURE_DIM,
+            ),
             modelConfig = modelConfig,
             decodingMethod = "greedy_search",
         )
@@ -129,5 +133,6 @@ class SherpaOnnxTranscriber(
 
     private companion object {
         const val DEFAULT_NUM_THREADS = 2
+        const val DEFAULT_FEATURE_DIM = 80
     }
 }

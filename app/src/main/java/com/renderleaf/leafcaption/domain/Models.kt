@@ -7,12 +7,22 @@ data class TranscriptWord(
     val endMs: Long,
 )
 
+data class AudioDecodeStats(
+    val decodedDurationMs: Long = 0L,
+    val sourceSampleRateHz: Int = 0,
+    val sourceChannels: Int = 0,
+    val encodingLabel: String = "",
+    val chunkCount: Int = 0,
+    val peakAmplitude: Float = 0f,
+)
+
 data class Transcript(
     val language: String,
     val fullText: String,
     val words: List<TranscriptWord>,
     val processingMs: Long = 0L,
     val peakMemoryMb: Long = 0L,
+    val decodeStats: AudioDecodeStats? = null,
 )
 
 data class VideoInfo(

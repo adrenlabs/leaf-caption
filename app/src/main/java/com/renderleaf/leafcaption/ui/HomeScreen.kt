@@ -349,6 +349,21 @@ private fun TranscriptPreviewCard(transcript: Transcript) {
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.secondary,
             )
+            transcript.decodeStats?.let { stats ->
+                Text(
+                    text = stringResource(
+                        R.string.decode_stats,
+                        TimingUtils.formatDurationMs(stats.decodedDurationMs),
+                        stats.sourceSampleRateHz,
+                        stats.sourceChannels,
+                        stats.encodingLabel,
+                        stats.chunkCount,
+                        stats.peakAmplitude,
+                    ),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             if (transcript.words.isEmpty()) {
                 Text(
                     text = stringResource(R.string.transcript_empty),
