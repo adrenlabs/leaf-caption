@@ -3,14 +3,25 @@
 ## Project
 Android app that generates, edits and styles captions for videos in Hindi, Bengali, English and mixed speech. Owned by RenderLeaf Studio. The owner develops and tests from a phone only.
 
-## V1 scope
-1. Import a video.
-2. Extract audio and transcribe it with word-level timestamps.
-3. Edit words and timing.
-4. Apply a caption template and preview it.
-5. Export the video with burned-in captions.
+## Product reference
+Inspired by feature ideas from Kalakar (kalakar.io), redesigned as a **fully offline** app. Do not copy its branding, UI, or templates.
 
-Anything else is out of scope unless the owner asks for it.
+## Roadmap
+### V1
+1. Import a video and transcribe (Hindi, Bengali, English, mixed speech) with word-level timestamps.
+2. Word-level editor (edit words and timing).
+3. 5 original animated caption templates.
+4. Style controls (font, colour, size, position).
+5. Custom font import.
+6. MP4 (burned-in captions via Media3 Transformer) and SRT export.
+
+### Later
+- Roman-script Hindi/Bengali transliteration
+- Batch export
+- Noise cleanup
+- Transparent export
+
+Anything outside V1 is out of scope unless the owner asks for it.
 
 ## Tech stack
 - Kotlin, Jetpack Compose, Material 3
