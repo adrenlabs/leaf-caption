@@ -21,10 +21,15 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -285,18 +290,62 @@ private fun BusyProgressSection(state: MainUiState) {
 @Composable
 private fun TranscriptPreviewCard(transcript: Transcript) {
     val fontFamily = remember(transcript.language) { fontForLanguage(transcript.language) }
+    val clipboardManager = LocalClipboardManager.current
+    var copied by remember(transcript) { mutableStateOf(false) }
+
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.section_transcript),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                )
+                if (transcript.words.isNotEmpty() || transcript.fullText.isNotBlank()) {
+                    OutlinedButton(
+                        onClick = {
+                            val formatted = if (transcript.words.isNotEmpty()) {
+                                buildString {
+                                    appendLine(transcript.fullText)
+                                    appendLine()
+                                    transcript.words.forEach { word ->
+                                        appendLine(
+                                            "${TimingUtils.formatTimestampMs(word.startMs)}-${TimingUtils.formatTimestampMs(word.endMs)}  ${word.text}",
+                                        )
+                                    }
+                                }.trim()
+                            } else {
+                                transcript.fullText
+                            }
+                            clipboardManager.setText(AnnotatedString(formatted))
+                            copied = true
+                        },
+                    ) {
+                        Text(
+                            text = if (copied) {
+                                stringResource(R.string.action_copied)
+                            } else {
+                                stringResource(R.string.action_copy_transcript)
+                            },
+                        )
+                    }
+                }
+            }
             Text(
-                text = stringResource(R.string.section_transcript),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-            )
-            Text(
-                text = stringResource(R.string.transcript_summary, transcript.words.size, transcript.language),
+                text = stringResource(
+                    R.string.transcript_summary,
+                    transcript.words.size,
+                    transcript.language,
+                    transcript.processingMs,
+                    transcript.peakMemoryMb,
+                ),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.secondary,
             )
@@ -367,6 +416,7 @@ private fun languageLabel(language: TranscriptionLanguage): String = when (langu
 @Composable
 private fun errorMessage(error: AppError): String = when (error) {
     AppError.ModelMissing -> stringResource(R.string.error_model_missing)
+    AppError.CorruptModel -> stringResource(R.string.error_corrupt_model)
     AppError.NoNetwork -> stringResource(R.string.error_no_network)
     is AppError.ModelDownloadFailed -> stringResource(R.string.error_model_download)
     is AppError.ModelImportFailed -> stringResource(R.string.error_model_import)

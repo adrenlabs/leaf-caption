@@ -1,4 +1,5 @@
 import java.net.URI
+import java.security.MessageDigest
 
 plugins {
     alias(libs.plugins.android.application)
@@ -7,13 +8,29 @@ plugins {
 }
 
 val sherpaOnnxVersion = "2.0.4"
+val sherpaOnnxExpectedSha256 = "1a0408dd0b315e20c2f7a340476c56e5581e923f44e0dc38e9f7750640905efc"
 val sherpaOnnxAarFile = file("libs/sherpa-onnx-$sherpaOnnxVersion.aar")
 val sherpaOnnxAarUrl =
     "https://github.com/k2-fsa/sherpa-onnx/releases/download/v$sherpaOnnxVersion/sherpa-onnx-$sherpaOnnxVersion.aar"
 
+fun sha256Hex(target: java.io.File): String {
+    val digest = MessageDigest.getInstance("SHA-256")
+    target.inputStream().use { input ->
+        val buffer = ByteArray(64 * 1024)
+        while (true) {
+            val read = input.read(buffer)
+            if (read < 0) break
+            digest.update(buffer, 0, read)
+        }
+    }
+    return digest.digest().joinToString("") { "%02x".format(it) }
+}
+
 val downloadSherpaOnnxAar by tasks.registering {
     outputs.file(sherpaOnnxAarFile)
-    onlyIf { !sherpaOnnxAarFile.exists() }
+    onlyIf {
+        !sherpaOnnxAarFile.exists() || sha256Hex(sherpaOnnxAarFile) != sherpaOnnxExpectedSha256
+    }
     doLast {
         sherpaOnnxAarFile.parentFile.mkdirs()
         logger.lifecycle("Downloading sherpa-onnx-$sherpaOnnxVersion.aar...")
@@ -21,6 +38,11 @@ val downloadSherpaOnnxAar by tasks.registering {
             sherpaOnnxAarFile.outputStream().use { output ->
                 input.copyTo(output)
             }
+        }
+        val actual = sha256Hex(sherpaOnnxAarFile)
+        if (actual != sherpaOnnxExpectedSha256) {
+            sherpaOnnxAarFile.delete()
+            error("SHA-256 mismatch for sherpa-onnx-$sherpaOnnxVersion.aar: expected $sherpaOnnxExpectedSha256, got $actual")
         }
     }
 }

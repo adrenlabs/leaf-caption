@@ -7,6 +7,8 @@
     <string name="action_import_video">Import video</string>
     <string name="action_change_video">Change video</string>
     <string name="action_transcribe">Transcribe offline</string>
+    <string name="action_copy_transcript">Copy transcript</string>
+    <string name="action_copied">Copied</string>
     <string name="action_download_model">Download model (~%1$d MB)</string>
     <string name="action_import_model_file">Import model (.onnx)</string>
     <string name="action_import_tokens_file">Import tokens.txt</string>
@@ -29,10 +31,11 @@
 
     <string name="status_extracting">Decoding audio on device…</string>
     <string name="status_transcribing">Transcribing offline with sherpa-onnx…</string>
-    <string name="transcript_summary">%1$d words · Language: %2$s · Offline</string>
+    <string name="transcript_summary">%1$d words · %2$s · %3$d ms · %4$d MB heap</string>
     <string name="transcript_empty">No words returned from transcription.</string>
 
     <string name="error_model_missing">Download or import the selected language model first.</string>
+    <string name="error_corrupt_model">Model file failed SHA-256 verification. Please download or import the matching file again.</string>
     <string name="error_no_network">No internet connection for model download. You can also import model files locally.</string>
     <string name="error_model_download">Could not download the offline model. Try again.</string>
     <string name="error_model_import">Could not import the selected file.</string>

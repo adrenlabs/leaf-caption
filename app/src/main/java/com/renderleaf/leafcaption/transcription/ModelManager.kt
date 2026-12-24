@@ -11,6 +11,7 @@ import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
 
 data class LocalModelFiles(
     val modelFile: File,
@@ -18,8 +19,8 @@ data class LocalModelFiles(
 )
 
 /**
- * Manages optional one-time download or local file import of sherpa-onnx models.
- * No audio or transcripts ever leave the device.
+ * Manages optional one-time download or local file import of sherpa-onnx models,
+ * verifying pinned SHA-256 checksums. No audio or transcripts ever leave the device.
  */
 class ModelManager(private val context: Context) {
     private val modelsRoot = File(context.filesDir, "models")
@@ -60,19 +61,24 @@ class ModelManager(private val context: Context) {
                 destination = tokensTemp,
                 onFraction = { frac -> onProgress(0.01f + frac * 0.04f) },
             )
+            if (sha256Hex(tokensTemp) != language.tokensSha256) {
+                tokensTemp.delete()
+                return@withContext Result.failure(AppError.CorruptModel)
+            }
+
             downloadFile(
                 url = "$BASE_MODEL_URL/${language.modelRelativePath}",
                 destination = modelTemp,
                 onFraction = { frac -> onProgress(0.05f + frac * 0.95f) },
             )
-            if (!tokensTemp.renameTo(tokensTarget)) {
-                tokensTemp.copyTo(tokensTarget, overwrite = true)
+            if (sha256Hex(modelTemp) != language.modelSha256) {
                 tokensTemp.delete()
-            }
-            if (!modelTemp.renameTo(modelTarget)) {
-                modelTemp.copyTo(modelTarget, overwrite = true)
                 modelTemp.delete()
+                return@withContext Result.failure(AppError.CorruptModel)
             }
+
+            moveIntoPlace(tokensTemp, tokensTarget)
+            moveIntoPlace(modelTemp, modelTarget)
             onProgress(1f)
             Result.success(LocalModelFiles(modelTarget, tokensTarget))
         } catch (_: IOException) {
@@ -93,6 +99,7 @@ class ModelManager(private val context: Context) {
     ): Result<Unit> = withContext(Dispatchers.IO) {
         val dir = languageDir(language).apply { mkdirs() }
         val target = File(dir, if (isTokensFile) TOKENS_FILE_NAME else MODEL_FILE_NAME)
+        val expectedSha = if (isTokensFile) language.tokensSha256 else language.modelSha256
         val temp = File(dir, "${target.name}.part")
         return@withContext try {
             context.contentResolver.openInputStream(uri)?.use { input ->
@@ -103,12 +110,13 @@ class ModelManager(private val context: Context) {
 
             if (temp.length() == 0L) {
                 temp.delete()
-                return@withContext Result.failure(AppError.ModelImportFailed("Empty file"))
+                return@withContext Result.failure(AppError.CorruptModel)
             }
-            if (!temp.renameTo(target)) {
-                temp.copyTo(target, overwrite = true)
+            if (sha256Hex(temp) != expectedSha) {
                 temp.delete()
+                return@withContext Result.failure(AppError.CorruptModel)
             }
+            moveIntoPlace(temp, target)
             Result.success(Unit)
         } catch (_: Exception) {
             temp.delete()
@@ -118,6 +126,26 @@ class ModelManager(private val context: Context) {
 
     fun deleteModel(language: TranscriptionLanguage) {
         languageDir(language).deleteRecursively()
+    }
+
+    private fun moveIntoPlace(source: File, destination: File) {
+        if (!source.renameTo(destination)) {
+            source.copyTo(destination, overwrite = true)
+            source.delete()
+        }
+    }
+
+    private fun sha256Hex(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                digest.update(buffer, 0, read)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
     private fun languageDir(language: TranscriptionLanguage): File =

@@ -1,5 +1,7 @@
 package com.renderleaf.leafcaption.transcription
 
+import android.os.Debug
+import android.os.SystemClock
 import com.k2fsa.sherpa.onnx.OfflineModelConfig
 import com.k2fsa.sherpa.onnx.OfflineNemoEncDecCtcModelConfig
 import com.k2fsa.sherpa.onnx.OfflineRecognizer
@@ -39,6 +41,7 @@ class SherpaOnnxTranscriber(
             ?: return@withContext Result.failure(AppError.ModelMissing)
 
         return@withContext mutex.withLock {
+            val startedAtMs = SystemClock.elapsedRealtime()
             try {
                 val recognizer = getOrCreateRecognizer(language, files)
                 val stream = recognizer.createStream()
@@ -51,12 +54,21 @@ class SherpaOnnxTranscriber(
                         tokens = result.tokens.toList(),
                         timestampsSec = result.timestamps.toList(),
                         audioDurationMs = durationMs,
+                        language = language,
                     )
+                    val normalizedFullText = TokenTimestampGrouper.normalizeForLanguage(
+                        text = result.text.trim(),
+                        language = language,
+                    )
+                    val elapsedMs = (SystemClock.elapsedRealtime() - startedAtMs).coerceAtLeast(0L)
+                    val memoryMb = readMemoryUsageMb()
                     Result.success(
                         Transcript(
                             language = language.code,
-                            fullText = result.text.trim(),
+                            fullText = normalizedFullText,
                             words = words,
+                            processingMs = elapsedMs,
+                            peakMemoryMb = memoryMb,
                         ),
                     )
                 } finally {
@@ -72,6 +84,13 @@ class SherpaOnnxTranscriber(
         cachedRecognizer?.release()
         cachedRecognizer = null
         cachedLanguage = null
+    }
+
+    private fun readMemoryUsageMb(): Long {
+        val runtime = Runtime.getRuntime()
+        val javaUsedBytes = runtime.totalMemory() - runtime.freeMemory()
+        val nativeAllocatedBytes = runCatching { Debug.getNativeHeapAllocatedSize() }.getOrDefault(0L)
+        return (javaUsedBytes + nativeAllocatedBytes) / (1024L * 1024L)
     }
 
     private fun getOrCreateRecognizer(
