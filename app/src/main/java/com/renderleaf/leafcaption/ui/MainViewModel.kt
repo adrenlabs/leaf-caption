@@ -184,7 +184,9 @@ class MainViewModel(
                     )
                 }
             } else {
-                val merged = TranscriptMerger.mergeChunks(language, chunkTranscripts)
+                val merged = TranscriptMerger.mergeChunks(language, chunkTranscripts).copy(
+                    decodeStats = extractResult.getOrNull(),
+                )
                 _uiState.update {
                     it.copy(
                         stage = WorkStage.IDLE,
