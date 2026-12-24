@@ -1,10 +1,47 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">LeafCaption</string>
-    <string name="home_subtitle">Hindi, Bengali, and English video captions</string>
-    <string name="home_status">V1 foundation ready — font rendering check below:</string>
-    <string name="sample_english">Hello from LeafCaption</string>
-    <string name="sample_hindi">नमस्ते, यह हिंदी कैप्शन है</string>
-    <string name="sample_bengali">নমস্কার, এটি বাংলা ক্যাপশন</string>
-    <string name="version_label">Version %1$s</string>
+    <string name="home_subtitle">Fully offline captions for Bengali, Hindi &amp; English</string>
+    <string name="version_label">Version %1$s · Offline</string>
+
+    <string name="action_import_video">Import video</string>
+    <string name="action_change_video">Change video</string>
+    <string name="action_transcribe">Transcribe offline</string>
+    <string name="action_copy_transcript">Copy transcript</string>
+    <string name="action_copied">Copied</string>
+    <string name="action_download_model">Download model (~%1$d MB)</string>
+    <string name="action_import_model_file">Import model (.onnx)</string>
+    <string name="action_import_tokens_file">Import tokens.txt</string>
+    <string name="action_delete_model">Delete model</string>
+    <string name="action_dismiss">Dismiss</string>
+
+    <string name="section_video">1. Video</string>
+    <string name="section_language_model">2. Language &amp; offline model</string>
+    <string name="section_transcript">3. Transcript</string>
+    <string name="video_none_selected">No video selected yet.</string>
+    <string name="video_details">%1$s · %2$dx%3$d · %4$.1f MB</string>
+
+    <string name="lang_bengali">Bengali</string>
+    <string name="lang_hindi">Hindi</string>
+    <string name="lang_english">English</string>
+
+    <string name="model_ready">Offline model ready (%1$s) — no internet needed.</string>
+    <string name="model_missing">Model not installed yet. Download once or import local files.</string>
+    <string name="model_downloading">Downloading %1$s model… %2$d%%</string>
+
+    <string name="status_extracting">Decoding audio on device…</string>
+    <string name="status_transcribing">Transcribing offline with sherpa-onnx…</string>
+    <string name="transcript_summary">%1$d words · %2$s · %3$d ms · %4$d MB peak RSS</string>
+    <string name="transcript_empty">No words returned from transcription.</string>
+
+    <string name="error_model_missing">Download or import the selected language model first.</string>
+    <string name="error_corrupt_model">Model file failed SHA-256 verification. Please download or import the matching file again.</string>
+    <string name="error_no_network">No internet connection for model download. You can also import model files locally.</string>
+    <string name="error_model_download">Could not download the offline model. Try again.</string>
+    <string name="error_model_import">Could not import the selected file.</string>
+    <string name="error_unsupported_video">This video format could not be opened.</string>
+    <string name="error_no_audio_track">This video does not contain an audio track.</string>
+    <string name="error_low_storage">Not enough free storage on this device.</string>
+    <string name="error_audio_extraction">Could not decode audio from this video.</string>
+    <string name="error_transcription_failed">Offline transcription failed. Please try again.</string>
 </resources>
