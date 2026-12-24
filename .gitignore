@@ -11,6 +11,7 @@ captures/
 *.ap_
 *.dex
 *.class
+app/libs/*.aar
 
 # IDE
 .idea/

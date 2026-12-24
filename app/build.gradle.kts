@@ -1,8 +1,32 @@
+import java.net.URI
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
-    alias(libs.plugins.kotlin.serialization)
+}
+
+val sherpaOnnxVersion = "2.0.4"
+val sherpaOnnxAarFile = file("libs/sherpa-onnx-$sherpaOnnxVersion.aar")
+val sherpaOnnxAarUrl =
+    "https://github.com/k2-fsa/sherpa-onnx/releases/download/v$sherpaOnnxVersion/sherpa-onnx-$sherpaOnnxVersion.aar"
+
+val downloadSherpaOnnxAar by tasks.registering {
+    outputs.file(sherpaOnnxAarFile)
+    onlyIf { !sherpaOnnxAarFile.exists() }
+    doLast {
+        sherpaOnnxAarFile.parentFile.mkdirs()
+        logger.lifecycle("Downloading sherpa-onnx-$sherpaOnnxVersion.aar...")
+        URI(sherpaOnnxAarUrl).toURL().openStream().use { input ->
+            sherpaOnnxAarFile.outputStream().use { output ->
+                input.copyTo(output)
+            }
+        }
+    }
+}
+
+tasks.named("preBuild") {
+    dependsOn(downloadSherpaOnnxAar)
 }
 
 android {
@@ -17,6 +41,10 @@ android {
         versionName = "0.2.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+        }
     }
 
     val keystorePath = System.getenv("KEYSTORE_PATH")
@@ -74,6 +102,7 @@ android {
 }
 
 dependencies {
+    implementation(files("libs/sherpa-onnx-$sherpaOnnxVersion.aar"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.runtime.compose)
@@ -85,8 +114,6 @@ dependencies {
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.compose.material3)
     implementation(libs.kotlinx.coroutines.android)
-    implementation(libs.kotlinx.serialization.json)
-    implementation(libs.okhttp)
 
     debugImplementation(libs.androidx.compose.ui.tooling)
 

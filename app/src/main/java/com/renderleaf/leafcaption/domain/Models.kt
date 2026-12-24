@@ -22,18 +22,41 @@ data class VideoInfo(
     val sizeBytes: Long,
 )
 
-enum class TranscriptionLanguage(val apiCode: String?) {
-    AUTO(null),
-    HINDI("hi"),
-    BENGALI("bn"),
-    ENGLISH("en"),
+enum class TranscriptionLanguage(
+    val code: String,
+    val modelFileName: String,
+    val modelRelativePath: String,
+    val tokensRelativePath: String,
+    val approxSizeMb: Int,
+) {
+    BENGALI(
+        code = "bn",
+        modelFileName = "model.int8.onnx",
+        modelRelativePath = "bn/model.int8.onnx",
+        tokensRelativePath = "tokens.txt",
+        approxSizeMb = 188,
+    ),
+    HINDI(
+        code = "hi",
+        modelFileName = "model.int8.onnx",
+        modelRelativePath = "hi/model.int8.onnx",
+        tokensRelativePath = "tokens.txt",
+        approxSizeMb = 188,
+    ),
+    ENGLISH(
+        code = "en",
+        modelFileName = "model.int8.onnx",
+        modelRelativePath = "en/model.int8.onnx",
+        tokensRelativePath = "en/tokens.txt",
+        approxSizeMb = 166,
+    ),
 }
 
 sealed class AppError(open val detail: String? = null) : Exception(detail) {
+    data object ModelMissing : AppError()
     data object NoNetwork : AppError()
-    data object MissingApiKey : AppError()
-    data object BadApiKey : AppError()
-    data object RateLimit : AppError()
+    data class ModelDownloadFailed(override val detail: String? = null) : AppError(detail)
+    data class ModelImportFailed(override val detail: String? = null) : AppError(detail)
     data object UnsupportedVideo : AppError()
     data object NoAudioTrack : AppError()
     data object LowStorage : AppError()

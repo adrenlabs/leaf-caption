@@ -23,11 +23,28 @@ class MainActivity : ComponentActivity() {
         setContent {
             LeafCaptionTheme {
                 val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+
                 val videoPickerLauncher = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.PickVisualMedia(),
                 ) { uri ->
                     if (uri != null) {
                         viewModel.onVideoSelected(uri)
+                    }
+                }
+
+                val modelFileLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.OpenDocument(),
+                ) { uri ->
+                    if (uri != null) {
+                        viewModel.onImportModelFile(uri, isTokensFile = false)
+                    }
+                }
+
+                val tokensFileLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.OpenDocument(),
+                ) { uri ->
+                    if (uri != null) {
+                        viewModel.onImportModelFile(uri, isTokensFile = true)
                     }
                 }
 
@@ -39,13 +56,11 @@ class MainActivity : ComponentActivity() {
                         )
                     },
                     onSelectLanguage = viewModel::onLanguageSelected,
-                    onOpenApiKeyDialog = viewModel::openApiKeyDialog,
-                    onDismissApiKeyDialog = viewModel::dismissApiKeyDialog,
-                    onSaveApiKey = viewModel::saveApiKey,
-                    onClearApiKey = viewModel::clearApiKey,
+                    onDownloadModel = viewModel::onDownloadSelectedModel,
+                    onImportModelFile = { modelFileLauncher.launch(arrayOf("*/*")) },
+                    onImportTokensFile = { tokensFileLauncher.launch(arrayOf("text/plain", "*/*")) },
+                    onDeleteModel = viewModel::onDeleteSelectedModel,
                     onTranscribeClick = viewModel::onTranscribeClicked,
-                    onConfirmUpload = viewModel::confirmUploadAndTranscribe,
-                    onDismissConsent = viewModel::dismissConsentDialog,
                     onDismissError = viewModel::dismissError,
                 )
             }

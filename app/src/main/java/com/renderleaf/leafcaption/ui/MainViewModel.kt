@@ -6,9 +6,9 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.renderleaf.leafcaption.domain.AppError
 import com.renderleaf.leafcaption.domain.TranscriptionLanguage
-import com.renderleaf.leafcaption.transcription.ApiKeyStore
 import com.renderleaf.leafcaption.transcription.AudioExtractor
-import com.renderleaf.leafcaption.transcription.GroqWhisperTranscriber
+import com.renderleaf.leafcaption.transcription.ModelManager
+import com.renderleaf.leafcaption.transcription.SherpaOnnxTranscriber
 import com.renderleaf.leafcaption.transcription.Transcriber
 import com.renderleaf.leafcaption.transcription.VideoMetadataReader
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -21,13 +21,14 @@ class MainViewModel(
     application: Application,
 ) : AndroidViewModel(application) {
 
-    private val apiKeyStore = ApiKeyStore(application)
+    private val modelManager = ModelManager(application)
     private val metadataReader = VideoMetadataReader(application)
     private val audioExtractor = AudioExtractor(application)
-    private val transcriber: Transcriber = GroqWhisperTranscriber()
+    private val sherpaTranscriber = SherpaOnnxTranscriber(modelManager)
+    private val transcriber: Transcriber = sherpaTranscriber
 
     private val _uiState = MutableStateFlow(
-        MainUiState(hasApiKey = apiKeyStore.hasGroqApiKey()),
+        MainUiState(modelReadyMap = snapshotModelReadiness()),
     )
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
 
@@ -45,105 +46,129 @@ class MainViewModel(
     }
 
     fun onLanguageSelected(language: TranscriptionLanguage) {
-        _uiState.update { it.copy(selectedLanguage = language) }
+        _uiState.update {
+            it.copy(
+                selectedLanguage = language,
+                error = null,
+                modelReadyMap = snapshotModelReadiness(),
+            )
+        }
     }
 
-    fun openApiKeyDialog() {
-        _uiState.update { it.copy(showApiKeyDialog = true) }
-    }
-
-    fun dismissApiKeyDialog() {
-        _uiState.update { it.copy(showApiKeyDialog = false) }
-    }
-
-    fun saveApiKey(rawKey: String) {
+    fun onDownloadSelectedModel() {
+        val state = _uiState.value
+        if (state.isBusy) return
+        val language = state.selectedLanguage
+        _uiState.update {
+            it.copy(
+                stage = WorkStage.DOWNLOADING_MODEL,
+                downloadProgress = 0f,
+                error = null,
+            )
+        }
         viewModelScope.launch {
-            apiKeyStore.saveGroqApiKey(rawKey)
-            _uiState.update {
-                it.copy(
-                    hasApiKey = apiKeyStore.hasGroqApiKey(),
-                    showApiKeyDialog = false,
-                    error = if (it.error is AppError.MissingApiKey || it.error is AppError.BadApiKey) null else it.error,
-                )
+            modelManager.downloadModel(
+                language = language,
+                onProgress = { progress ->
+                    _uiState.update { it.copy(downloadProgress = progress) }
+                },
+            ).onSuccess {
+                _uiState.update {
+                    it.copy(
+                        stage = WorkStage.IDLE,
+                        downloadProgress = 1f,
+                        modelReadyMap = snapshotModelReadiness(),
+                        error = null,
+                    )
+                }
+            }.onFailure { cause ->
+                _uiState.update {
+                    it.copy(
+                        stage = WorkStage.IDLE,
+                        downloadProgress = 0f,
+                        modelReadyMap = snapshotModelReadiness(),
+                        error = cause as? AppError ?: AppError.ModelDownloadFailed(),
+                    )
+                }
             }
         }
     }
 
-    fun clearApiKey() {
-        apiKeyStore.clearGroqApiKey()
-        _uiState.update { it.copy(hasApiKey = false, showApiKeyDialog = false) }
+    fun onImportModelFile(uri: Uri, isTokensFile: Boolean) {
+        val language = _uiState.value.selectedLanguage
+        viewModelScope.launch {
+            modelManager.importModelFile(language, uri, isTokensFile)
+                .onSuccess {
+                    _uiState.update {
+                        it.copy(
+                            modelReadyMap = snapshotModelReadiness(),
+                            error = null,
+                        )
+                    }
+                }
+                .onFailure { cause ->
+                    _uiState.update {
+                        it.copy(error = cause as? AppError ?: AppError.ModelImportFailed())
+                    }
+                }
+        }
+    }
+
+    fun onDeleteSelectedModel() {
+        val state = _uiState.value
+        if (state.isBusy) return
+        modelManager.deleteModel(state.selectedLanguage)
+        sherpaTranscriber.release()
+        _uiState.update { it.copy(modelReadyMap = snapshotModelReadiness()) }
     }
 
     fun onTranscribeClicked() {
         val state = _uiState.value
         if (state.isBusy) return
-        if (state.videoInfo == null) {
+        val videoInfo = state.videoInfo ?: run {
             _uiState.update { it.copy(error = AppError.UnsupportedVideo) }
             return
         }
-        if (!state.hasApiKey) {
-            _uiState.update { it.copy(error = AppError.MissingApiKey, showApiKeyDialog = true) }
+        if (!state.isSelectedModelReady) {
+            _uiState.update { it.copy(error = AppError.ModelMissing) }
             return
         }
-        _uiState.update { it.copy(error = null, showConsentDialog = true) }
-    }
 
-    fun dismissConsentDialog() {
-        _uiState.update { it.copy(showConsentDialog = false) }
-    }
-
-    fun confirmUploadAndTranscribe() {
-        val videoInfo = _uiState.value.videoInfo ?: return
-        val language = _uiState.value.selectedLanguage
-        _uiState.update { it.copy(showConsentDialog = false, error = null, stage = TranscriptionStage.EXTRACTING_AUDIO) }
+        val language = state.selectedLanguage
+        _uiState.update { it.copy(stage = WorkStage.EXTRACTING_AUDIO, error = null) }
 
         viewModelScope.launch {
-            val apiKey = apiKeyStore.loadGroqApiKey()
-            if (apiKey.isNullOrBlank()) {
+            val pcm = audioExtractor.extractMono16kPcm(Uri.parse(videoInfo.uriString))
+                .getOrElse { cause ->
+                    _uiState.update {
+                        it.copy(
+                            stage = WorkStage.IDLE,
+                            error = cause as? AppError ?: AppError.AudioExtractionFailed(),
+                        )
+                    }
+                    return@launch
+                }
+
+            _uiState.update { it.copy(stage = WorkStage.TRANSCRIBING) }
+            transcriber.transcribe(
+                pcmSamples = pcm,
+                sampleRateHz = AudioExtractor.TARGET_SAMPLE_RATE,
+                language = language,
+            ).onSuccess { transcript ->
                 _uiState.update {
                     it.copy(
-                        stage = TranscriptionStage.IDLE,
-                        hasApiKey = false,
-                        error = AppError.MissingApiKey,
-                        showApiKeyDialog = true,
+                        stage = WorkStage.IDLE,
+                        transcript = transcript,
+                        error = null,
                     )
                 }
-                return@launch
-            }
-
-            val extractionResult = audioExtractor.extractCompressedMonoAudio(Uri.parse(videoInfo.uriString))
-            val audioFile = extractionResult.getOrElse { cause ->
+            }.onFailure { cause ->
                 _uiState.update {
                     it.copy(
-                        stage = TranscriptionStage.IDLE,
-                        error = cause as? AppError ?: AppError.AudioExtractionFailed(),
+                        stage = WorkStage.IDLE,
+                        error = cause as? AppError ?: AppError.TranscriptionFailed(),
                     )
                 }
-                return@launch
-            }
-
-            _uiState.update { it.copy(stage = TranscriptionStage.TRANSCRIBING) }
-            try {
-                transcriber.transcribe(audioFile, apiKey, language)
-                    .onSuccess { transcript ->
-                        _uiState.update {
-                            it.copy(
-                                stage = TranscriptionStage.IDLE,
-                                transcript = transcript,
-                                error = null,
-                            )
-                        }
-                    }
-                    .onFailure { cause ->
-                        _uiState.update {
-                            it.copy(
-                                stage = TranscriptionStage.IDLE,
-                                error = cause as? AppError ?: AppError.TranscriptionFailed(),
-                            )
-                        }
-                    }
-            } finally {
-                audioFile.delete()
             }
         }
     }
@@ -151,4 +176,12 @@ class MainViewModel(
     fun dismissError() {
         _uiState.update { it.copy(error = null) }
     }
+
+    override fun onCleared() {
+        super.onCleared()
+        sherpaTranscriber.release()
+    }
+
+    private fun snapshotModelReadiness(): Map<TranscriptionLanguage, Boolean> =
+        TranscriptionLanguage.entries.associateWith { modelManager.isModelReady(it) }
 }
