@@ -18,8 +18,14 @@ Android app that generates, edits, styles, and burns in captions for videos in B
 ### V1
 1. Import a video and transcribe offline (`sherpa-onnx` + IndicConformer `bn`/`hi` + NeMo FastConformer `en`) with pause-preserving word timestamps.
 2. Word-level editor: edit word text and timing, split and merge lines, undo and redo, autosave surviving app restarts.
-3. Shared renderer with versioned JSON templates + Kotlin animators (first 3: **Soft Fade, Lift, Bounce**; then remaining 8: **Pulse, Flicker Type, Neon Flicker, Focus Rise, Typewriter, Spread, Scatter Up, Zoom Ramp**).
-4. Style controls: font, size, colour, stroke, shadow, position, and custom font import.
+3. Shared renderer with versioned JSON templates + Kotlin animators.
+   - **Presets tab** (separate from Style): full grid of all **11 presets** with live animated previews and categories (**Soft Fade, Lift, Bounce, Pulse, Flicker Type, Neon Flicker, Focus Rise, Typewriter, Spread, Scatter Up, Zoom Ramp**). First 3 delivered initially, remaining 8 after phone test.
+   - User presets: **save as my preset**, **duplicate**, and **delete**.
+   - Scope toggle: apply to **all lines** or **one line**.
+4. **Style & Edit tab** (separate from Presets):
+   - **Effects** (separate from animation, combinable): outline, shadow, glow, background box, gradient fill, active-word highlight, karaoke fill.
+   - **Animation**: choose **In**, **Out**, and **Active-word** separately.
+   - **Editing controls**: animation duration, delay, stagger, easing, intensity, direction; effect colour, size, opacity, blur; font, size, colour, position, custom font import; **reset to default**.
 5. Export MP4 (source resolution/fps/audio, plus 720p and 1080p options, progress, cancel, partial file cleanup) and UTF-8 SRT.
 6. Third-party licences screen in the app.
 
